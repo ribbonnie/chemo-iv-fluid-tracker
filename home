@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>บันทึกยอดการใช้สารน้ำ</title>
+  <!-- Favicon รูปขวดสารน้ำสีม่วง -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f46e5'/%3E%3Cpath d='M25 11h14M32 7v4' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3Crect x='17' y='15' width='30' height='32' rx='8' fill='none' stroke='white' stroke-width='4'/%3E%3Cpath d='M17 31h30M24 38h8M32 47v10M27 52h10' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Prompt', sans-serif; background-color: #f8fafc; }
+    .tab-active { color: #4f46e5; border-bottom: 3px solid #4f46e5; font-weight: 600; }
+    .loader-overlay { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(2px); }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- Loading Overlay -->
+  <div id="loadingOverlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center loader-overlay hidden">
+    <div class="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mb-3"></div>
+    <p id="loadingText" class="text-indigo-900 font-medium text-sm">กำลังซิงก์ข้อมูลกับ Google Sheets...</p>
+  </div>
+
+  <!-- Admin PIN Modal -->
+  <div id="pinModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-xs w-full p-6 space-y-4">
+      <div class="text-center">
+        <div class="w-12 h-12 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center text-2xl mx-auto mb-2">🔒</div>
+        <h3 class="text-base font-bold text-slate-900">จำกัดการเข้าถึง</h3>
+        <p class="text-xs text-slate-500 mt-1">กรุณากรอกรหัสผ่านผู้ดูแลเพื่อจัดการสารน้ำ</p>
+      </div>
+      <div>
+        <input type="password" id="adminPinInput" inputmode="numeric" placeholder="กรอกรหัสผ่าน" onkeydown="if(event.key==='Enter') checkAdminPin()" class="w-full text-center text-lg tracking-widest border border-slate-300 rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-indigo-500 outline-none">
+        <p id="pinError" class="text-xs text-rose-600 text-center mt-1.5 hidden">รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="closePinModal()" class="py-2 text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl font-medium">ยกเลิก</button>
+        <button onclick="checkAdminPin()" class="py-2 text-sm text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl font-medium">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white px-5 py-3 rounded-xl shadow-lg text-sm flex items-center gap-2">
+    <span id="toastIcon">✅</span>
+    <span id="toastMessage">บันทึกสำเร็จ</span>
+  </div>
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 shadow-sm">
+    <div class="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 shrink-0 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.5 3.5h5M12 2v1.5"/>
+            <rect x="6.5" y="5" width="11" height="12.5" rx="3"/>
+            <path d="M6.5 11.5h11"/>
+            <path d="M9 14h2.5"/>
+            <path d="M12 17.5V22"/>
+            <path d="M10.5 19.5h3"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-xl font-bold text-slate-900 leading-tight truncate">บันทึกยอดการใช้สารน้ำ</h1>
+          <p class="text-[11px] sm:text-xs text-slate-500 flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
+            เชื่อมต่อ Google Sheets แล้ว
+          </p>
+        </div>
+      </div>
+      <button onclick="refreshData()" title="รีเฟรชข้อมูล" class="shrink-0 p-2 sm:px-3 sm:py-1.5 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition flex items-center gap-1.5">
+        <span>🔄</span>
+        <span class="hidden sm:inline">รีเฟรชข้อมูล</span>
+      </button>
+    </div>
+
+    <div class="max-w-6xl mx-auto px-1 sm:px-4 grid grid-cols-3 sm:flex sm:gap-6 text-xs sm:text-sm text-center">
+      <button onclick="switchTab('record')" id="tab-record" class="py-2.5 px-1 tab-active truncate transition">📝 บันทึก</button>
+      <button onclick="switchTab('summary')" id="tab-summary" class="py-2.5 px-1 text-slate-500 hover:text-slate-800 truncate transition">📊 สรุปยอด</button>
+      <button onclick="switchTab('products')" id="tab-products" class="py-2.5 px-1 text-slate-500 hover:text-slate-800 truncate transition flex items-center justify-center gap-1">
+        <span id="lockIcon">🔒</span> จัดการ
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-6xl w-full mx-auto px-2 sm:px-4 py-3 sm:py-6 flex-1">
+
+    <!-- TAB 1: บันทึกใช้งาน -->
+    <section id="view-record" class="space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">ปี (พ.ศ.)</label>
+            <select id="recYear" onchange="renderRecordView()" class="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-indigo-500 outline-none"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">เดือน</label>
+            <select id="recMonth" onchange="renderRecordView()" class="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-indigo-500 outline-none"></select>
+          </div>
+        </div>
+        <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs sm:text-sm w-full sm:w-auto">
+          <button onclick="setRecordMode('bulk')" id="modeBtn-bulk" class="flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg font-medium bg-white text-indigo-700 shadow-sm transition">กรอกหลายรายการ</button>
+          <button onclick="setRecordMode('single')" id="modeBtn-single" class="flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg font-medium text-slate-600 hover:text-slate-900 transition">กรอกทีละรายการ</button>
+        </div>
+      </div>
+
+      <!-- Bulk Record Mode -->
+      <div id="bulkRecordBox" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <tr>
+                <th class="py-3 px-3 w-10">#</th>
+                <th class="py-3 px-3">รายการสารน้ำ</th>
+                <th class="py-3 px-3 hidden sm:table-cell">หมวดหมู่</th>
+                <th class="py-3 px-3 text-right w-28">จำนวน</th>
+                <th class="py-3 px-3 w-20">หน่วย</th>
+              </tr>
+            </thead>
+            <tbody id="bulkTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+        <div class="p-3.5 bg-slate-50 border-t border-slate-200 flex justify-end">
+          <button onclick="submitBulkUsage()" class="w-full sm:w-auto px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl shadow-sm transition text-sm">
+            💾 บันทึกยอดทั้งหมดลง Sheet
+          </button>
+        </div>
+      </div>
+
+      <!-- Single Record Mode -->
+      <div id="singleRecordBox" class="hidden bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm max-w-xl mx-auto space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">เลือกรายการสารน้ำ</label>
+          <select id="singleProduct" onchange="updateSingleCurrentQty()" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm bg-white focus:ring-2 focus:ring-indigo-500 outline-none"></select>
+        </div>
+        <div class="bg-indigo-50 rounded-xl p-3 flex items-center justify-between text-sm">
+          <span class="text-indigo-800">ยอดเดิมในเดือนนี้:</span>
+          <span id="singleCurrentQty" class="font-bold text-indigo-700 text-base">0</span>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">จำนวนที่ต้องการเพิ่ม / บันทึก</label>
+          <input type="number" id="singleQty" min="0" value="0" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-lg font-semibold focus:ring-2 focus:ring-indigo-500 outline-none">
+          <div class="flex flex-wrap gap-2 mt-2">
+            <button onclick="addQuickQty(1)" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-medium">+1</button>
+            <button onclick="addQuickQty(5)" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-medium">+5</button>
+            <button onclick="addQuickQty(10)" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-medium">+10</button>
+            <button onclick="addQuickQty(20)" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-medium">+20</button>
+            <button onclick="addQuickQty(50)" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-medium">+50</button>
+            <button onclick="document.getElementById('singleQty').value=0" class="px-3 py-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg text-xs font-medium ml-auto">ล้างค่า</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3 pt-2">
+          <button onclick="submitSingleUsage('add')" class="py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl shadow-sm text-sm transition">
+            ➕ บวกเพิ่มยอด
+          </button>
+          <button onclick="submitSingleUsage('set')" class="py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-medium rounded-xl shadow-sm text-sm transition">
+            ✏️ แทนที่ยอดเดิม
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: สรุปยอดรายเดือน -->
+    <section id="view-summary" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+        <div class="flex items-center gap-3">
+          <label class="text-sm font-medium text-slate-700">เลือกปี (พ.ศ.):</label>
+          <select id="sumYear" onchange="renderSummaryView()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white focus:ring-2 focus:ring-indigo-500 outline-none"></select>
+        </div>
+        <button onclick="exportCSV()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium transition shadow-sm flex items-center gap-1.5">
+          📥 Export CSV
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs text-slate-500 mb-1">ยอดใช้รวมทั้งปี</p>
+          <p id="kpiTotalYear" class="text-2xl font-bold text-indigo-700">0</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs text-slate-500 mb-1">สารน้ำที่ใช้มากที่สุด</p>
+          <p id="kpiTopProduct" class="text-base font-bold text-slate-800 truncate">-</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs text-slate-500 mb-1">จำนวนรายการสารน้ำ</p>
+          <p id="kpiProductCount" class="text-2xl font-bold text-slate-800">0</p>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <h3 class="text-sm font-semibold text-slate-800 mb-3">แนวโน้มการใช้สารน้ำรวมรายเดือน</h3>
+        <div class="h-60">
+          <canvas id="monthlyChart"></canvas>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-3.5 border-b border-slate-200">
+          <h3 class="text-sm font-semibold text-slate-800">ตารางสรุปยอดรายเดือน (ม.ค. - ธ.ค.)</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left whitespace-nowrap">
+            <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <tr>
+                <th class="py-2.5 px-3 sticky left-0 bg-slate-50 z-10">รายการสารน้ำ</th>
+                <th class="py-2.5 px-2 text-right">ม.ค.</th><th class="py-2.5 px-2 text-right">ก.พ.</th><th class="py-2.5 px-2 text-right">มี.ค.</th>
+                <th class="py-2.5 px-2 text-right">เม.ย.</th><th class="py-2.5 px-2 text-right">พ.ค.</th><th class="py-2.5 px-2 text-right">มิ.ย.</th>
+                <th class="py-2.5 px-2 text-right">ก.ค.</th><th class="py-2.5 px-2 text-right">ส.ค.</th><th class="py-2.5 px-2 text-right">ก.ย.</th>
+                <th class="py-2.5 px-2 text-right">ต.ค.</th><th class="py-2.5 px-2 text-right">พ.ย.</th><th class="py-2.5 px-2 text-right">ธ.ค.</th>
+                <th class="py-2.5 px-3 text-right font-bold bg-indigo-50 text-indigo-800">รวม</th>
+              </tr>
+            </thead>
+            <tbody id="matrixTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: จัดการสารน้ำ -->
+    <section id="view-products" class="hidden space-y-4">
+      <div class="bg-indigo-50 border border-indigo-100 rounded-2xl p-3 flex items-center justify-between text-xs sm:text-sm">
+        <span class="text-indigo-800 font-medium">🔓 ปลดล็อกสิทธิ์ผู้ดูแลระบบแล้ว</span>
+        <button onclick="lockAdmin()" class="px-3 py-1 bg-white text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg font-medium transition">ล็อกหน้านี้</button>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <h3 id="prodFormTitle" class="text-sm font-semibold text-slate-800 mb-3">➕ เพิ่มรายการสารน้ำใหม่</h3>
+        <input type="hidden" id="editProductId">
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <input type="text" id="prodName" placeholder="ชื่อสารน้ำ เช่น NSS 0.9% 1000 ml" class="sm:col-span-2 border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+          <input type="text" id="prodUnit" placeholder="หน่วย เช่น ถุง, ขวด" class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+          <input type="text" id="prodCategory" placeholder="หมวดหมู่ (ไม่บังคับ)" class="border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+        </div>
+        <div class="flex gap-2 mt-3 justify-end">
+          <button onclick="resetProductForm()" id="cancelEditBtn" class="hidden px-4 py-2 text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">ยกเลิก</button>
+          <button onclick="submitProduct()" class="px-5 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-sm">บันทึกรายการ</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <tr>
+              <th class="py-3 px-3">ชื่อสารน้ำ</th>
+              <th class="py-3 px-3">หน่วย</th>
+              <th class="py-3 px-3 hidden sm:table-cell">หมวดหมู่</th>
+              <th class="py-3 px-3 text-right w-28">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="productTableBody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // ====== วางลิงก์ Google Apps Script Web App (/exec) ของคุณที่นี่ ======
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbwsP_3MLuYyAL8Du7DhtfTIcCq1UYMfDaG1CjtUwyxl5owWl5nD7oaC5GN9g8f3fgFEgQ/exec';
+
+    const MONTHS_TH = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+    const MONTHS_SHORT = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+    let appData = { products: [], usages: [] };
+    let chartInstance = null;
+    let verifiedPin = null;
+
+    async function apiGet() {
+      const res = await fetch(GAS_URL);
+      return await res.json();
+    }
+
+    async function apiPost(payload) {
+      // ใช้ Content-Type: text/plain เพื่อเลี่ยง CORS preflight บน GAS
+      const res = await fetch(GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      return await res.json();
+    }
+
+    function initApp() {
+      const currentYear = new Date().getFullYear();
+      const currentMonth = new Date().getMonth() + 1;
+      ['recYear', 'sumYear'].forEach(id => {
+        const el = document.getElementById(id);
+        el.innerHTML = '';
+        for (let y = currentYear - 2; y <= currentYear + 2; y++) {
+          const opt = document.createElement('option');
+          opt.value = y;
+          opt.textContent = y + 543;
+          if (y === currentYear) opt.selected = true;
+          el.appendChild(opt);
+        }
+      });
+      const mEl = document.getElementById('recMonth');
+      mEl.innerHTML = '';
+      MONTHS_TH.forEach((mName, idx) => {
+        const opt = document.createElement('option');
+        opt.value = idx + 1;
+        opt.textContent = mName;
+        if (idx + 1 === currentMonth) opt.selected = true;
+        mEl.appendChild(opt);
+      });
+      refreshData();
+    }
+
+    function showLoading(text = 'กำลังซิงก์ข้อมูลกับ Google Sheets...') {
+      document.getElementById('loadingText').textContent = text;
+      document.getElementById('loadingOverlay').classList.remove('hidden');
+    }
+
+    function hideLoading() {
+      document.getElementById('loadingOverlay').classList.add('hidden');
+    }
+
+    function showToast(msg, icon = '✅') {
+      const t = document.getElementById('toast');
+      document.getElementById('toastMessage').textContent = msg;
+      document.getElementById('toastIcon').textContent = icon;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 3000);
+    }
+
+    async function refreshData() {
+      showLoading('กำลังโหลดข้อมูล...');
+      try {
+        const res = await apiGet();
+        if (res.status === 'ok') {
+          appData = res;
+          renderAll();
+        } else {
+          showToast('โหลดข้อมูลไม่สำเร็จ: ' + (res.message || ''), '❌');
+        }
+      } catch (err) {
+        showToast('เชื่อมต่อ Google Sheets ไม่ได้', '❌');
+      } finally {
+        hideLoading();
+      }
+    }
+
+    function renderAll() {
+      renderRecordView();
+      renderSummaryView();
+      renderProductsView();
+    }
+
+    function switchTab(tab) {
+      if (tab === 'products' && !verifiedPin) {
+        document.getElementById('adminPinInput').value = '';
+        document.getElementById('pinError').classList.add('hidden');
+        document.getElementById('pinModal').classList.remove('hidden');
+        setTimeout(() => document.getElementById('adminPinInput').focus(), 100);
+        return;
+      }
+      ['record', 'summary', 'products'].forEach(t => {
+        document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById('tab-' + t);
+        if (t === tab) {
+          btn.classList.add('tab-active');
+          btn.classList.remove('text-slate-500');
+        } else {
+          btn.classList.remove('tab-active');
+          btn.classList.add('text-slate-500');
+        }
+      });
+      if (tab === 'summary') renderSummaryView();
+    }
+
+    function closePinModal() {
+      document.getElementById('pinModal').classList.add('hidden');
+    }
+
+    async function checkAdminPin() {
+      const pin = document.getElementById('adminPinInput').value.trim();
+      if (!pin) return;
+      showLoading('กำลังตรวจสอบรหัสผ่าน...');
+      try {
+        const res = await apiPost({ action: 'verifyPin', pin });
+        if (res.valid) {
+          verifiedPin = pin;
+          document.getElementById('lockIcon').textContent = '🔓';
+          closePinModal();
+          switchTab('products');
+          showToast('ปลดล็อกสิทธิ์ผู้ดูแลสำเร็จ', '🔓');
+        } else {
+          document.getElementById('pinError').classList.remove('hidden');
+        }
+      } catch (err) {
+        showToast('ตรวจสอบรหัสผ่านไม่สำเร็จ', '❌');
+      } finally {
+        hideLoading();
+      }
+    }
+
+    function lockAdmin() {
+      verifiedPin = null;
+      document.getElementById('lockIcon').textContent = '🔒';
+      switchTab('record');
+      showToast('ล็อกเมนูจัดการสารน้ำเรียบร้อย', '🔒');
+    }
+
+    function setRecordMode(mode) {
+      document.getElementById('bulkRecordBox').classList.toggle('hidden', mode !== 'bulk');
+      document.getElementById('singleRecordBox').classList.toggle('hidden', mode !== 'single');
+      const bBulk = document.getElementById('modeBtn-bulk');
+      const bSingle = document.getElementById('modeBtn-single');
+      if (mode === 'bulk') {
+        bBulk.className = 'flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg font-medium bg-white text-indigo-700 shadow-sm transition';
+        bSingle.className = 'flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg font-medium text-slate-600 hover:text-slate-900 transition';
+      } else {
+        bSingle.className = 'flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg font-medium bg-white text-indigo-700 shadow-sm transition';
+        bBulk.className = 'flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg font-medium text-slate-600 hover:text-slate-900 transition';
+        updateSingleCurrentQty();
+      }
+    }
+
+    function getUsageQty(year, month, productId) {
+      const found = appData.usages.find(u => u.year === year && u.month === month && u.productId === productId);
+      return found ? found.qty : 0;
+    }
+
+    function renderRecordView() {
+      const y = Number(document.getElementById('recYear').value);
+      const m = Number(document.getElementById('recMonth').value);
+      const tbody = document.getElementById('bulkTableBody');
+      tbody.innerHTML = '';
+
+      const singleSel = document.getElementById('singleProduct');
+      const prevSelected = singleSel.value;
+      singleSel.innerHTML = '';
+
+      appData.products.forEach((p, idx) => {
+        const qty = getUsageQty(y, m, p.id);
+        tbody.innerHTML += `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3 text-slate-400">${idx + 1}</td>
+            <td class="py-2.5 px-3 font-medium text-slate-800">${p.name}</td>
+            <td class="py-2.5 px-3 hidden sm:table-cell text-xs text-slate-500">${p.category || '-'}</td>
+            <td class="py-2.5 px-3 text-right">
+              <input type="number" min="0" data-pid="${p.id}" value="${qty}" class="bulk-input w-20 sm:w-28 text-right border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 outline-none">
+            </td>
+            <td class="py-2.5 px-3 text-slate-600 text-xs sm:text-sm">${p.unit}</td>
+          </tr>`;
+
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = `${p.name} (${p.unit})`;
+        if (p.id === prevSelected) opt.selected = true;
+        singleSel.appendChild(opt);
+      });
+      updateSingleCurrentQty();
+    }
+
+    function updateSingleCurrentQty() {
+      const y = Number(document.getElementById('recYear').value);
+      const m = Number(document.getElementById('recMonth').value);
+      const pId = document.getElementById('singleProduct').value;
+      const p = appData.products.find(x => x.id === pId);
+      const qty = getUsageQty(y, m, pId);
+      document.getElementById('singleCurrentQty').textContent = `${qty.toLocaleString()} ${p ? p.unit : ''}`;
+    }
+
+    function addQuickQty(n) {
+      const el = document.getElementById('singleQty');
+      el.value = (Number(el.value) || 0) + n;
+    }
+
+    async function submitBulkUsage() {
+      const y = Number(document.getElementById('recYear').value);
+      const m = Number(document.getElementById('recMonth').value);
+      const items = [];
+      document.querySelectorAll('.bulk-input').forEach(inp => {
+        items.push({ productId: inp.dataset.pid, qty: Number(inp.value) || 0 });
+      });
+      showLoading('กำลังบันทึกยอดทั้งหมด...');
+      try {
+        const res = await apiPost({ action: 'saveBulk', year: y, month: m, items });
+        if (res.status === 'ok') {
+          appData = res;
+          renderAll();
+          showToast('บันทึกยอดทั้งหมดเรียบร้อยแล้ว');
+        }
+      } catch (err) {
+        showToast('บันทึกไม่สำเร็จ', '❌');
+      } finally {
+        hideLoading();
+      }
+    }
+
+    async function submitSingleUsage(mode) {
+      const y = Number(document.getElementById('recYear').value);
+      const m = Number(document.getElementById('recMonth').value);
+      const pId = document.getElementById('singleProduct').value;
+      const qty = Number(document.getElementById('singleQty').value) || 0;
+      if (!pId) return;
+      showLoading('กำลังบันทึกข้อมูล...');
+      try {
+        const res = await apiPost({ action: 'saveSingle', year: y, month: m, productId: pId, qty, mode });
+        if (res.status === 'ok') {
+          appData = res;
+          document.getElementById('singleQty').value = 0;
+          renderAll();
+          showToast(mode === 'add' ? 'บวกเพิ่มยอดเรียบร้อยแล้ว' : 'แก้ไขยอดเรียบร้อยแล้ว');
+        }
+      } catch (err) {
+        showToast('บันทึกไม่สำเร็จ', '❌');
+      } finally {
+        hideLoading();
+      }
+    }
+
+    function renderSummaryView() {
+      const y = Number(document.getElementById('sumYear').value);
+      const monthlyTotals = new Array(12).fill(0);
+      let grandTotal = 0;
+      let topProduct = { name: '-', total: 0 };
+      const tbody = document.getElementById('matrixTableBody');
+      tbody.innerHTML = '';
+
+      appData.products.forEach(p => {
+        let rowTotal = 0, tds = '';
+        for (let m = 1; m <= 12; m++) {
+          const q = getUsageQty(y, m, p.id);
+          rowTotal += q;
+          monthlyTotals[m - 1] += q;
+          tds += `<td class="py-2.5 px-2 text-right ${q > 0 ? 'text-slate-800 font-medium' : 'text-slate-300'}">${q > 0 ? q.toLocaleString() : '-'}</td>`;
+        }
+        grandTotal += rowTotal;
+        if (rowTotal > topProduct.total) topProduct = { name: p.name, total: rowTotal };
+        tbody.innerHTML += `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3 font-medium text-slate-800 sticky left-0 bg-white">${p.name} <span class="text-slate-400 font-normal">(${p.unit})</span></td>
+            ${tds}
+            <td class="py-2.5 px-3 text-right font-bold bg-indigo-50/60 text-indigo-800">${rowTotal.toLocaleString()}</td>
+          </tr>`;
+      });
+
+      document.getElementById('kpiTotalYear').textContent = grandTotal.toLocaleString();
+      document.getElementById('kpiTopProduct').textContent = topProduct.total > 0 ? `${topProduct.name} (${topProduct.total.toLocaleString()})` : '-';
+      document.getElementById('kpiProductCount').textContent = appData.products.length;
+
+      const ctx = document.getElementById('monthlyChart').getContext('2d');
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: MONTHS_SHORT,
+          datasets: [{ label: 'ยอดใช้รวม (หน่วย)', data: monthlyTotals, backgroundColor: '#4f46e5', borderRadius: 6 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+      });
+    }
+
+    function exportCSV() {
+      const y = Number(document.getElementById('sumYear').value);
+      let csv = '\uFEFFรายการสารน้ำ,หน่วย,' + MONTHS_SHORT.join(',') + ',รวมทั้งปี\n';
+      appData.products.forEach(p => {
+        const row = [`"${p.name}"`, `"${p.unit}"`];
+        let total = 0;
+        for (let m = 1; m <= 12; m++) {
+          const q = getUsageQty(y, m, p.id);
+          row.push(q);
+          total += q;
+        }
+        row.push(total);
+        csv += row.join(',') + '\n';
+      });
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `สรุปยอดสารน้ำ_${y + 543}.csv`;
+      link.click();
+    }
+
+    function renderProductsView() {
+      const tbody = document.getElementById('productTableBody');
+      tbody.innerHTML = '';
+      appData.products.forEach(p => {
+        tbody.innerHTML += `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3 px-3 font-medium text-slate-800">${p.name}</td>
+            <td class="py-3 px-3 text-slate-600">${p.unit}</td>
+            <td class="py-3 px-3 hidden sm:table-cell text-slate-500 text-xs">${p.category || '-'}</td>
+            <td class="py-3 px-3 text-right space-x-1">
+              <button onclick="editProduct('${p.id}')" class="px-2 py-1 text-xs bg-amber-50 text-amber-700 hover:bg-amber-100 rounded-lg">แก้ไข</button>
+              <button onclick="removeProduct('${p.id}')" class="px-2 py-1 text-xs bg-rose-50 text-rose-700 hover:bg-rose-100 rounded-lg">ลบ</button>
+            </td>
+          </tr>`;
+      });
+    }
+
+    function editProduct(id) {
+      const p = appData.products.find(x => x.id === id);
+      if (!p) return;
+      document.getElementById('editProductId').value = p.id;
+      document.getElementById('prodName').value = p.name;
+      document.getElementById('prodUnit').value = p.unit;
+      document.getElementById('prodCategory').value = p.category || '';
+      document.getElementById('prodFormTitle').textContent = '✏️ แก้ไขรายการสารน้ำ';
+      document.getElementById('cancelEditBtn').classList.remove('hidden');
+    }
+
+    function resetProductForm() {
+      document.getElementById('editProductId').value = '';
+      document.getElementById('prodName').value = '';
+      document.getElementById('prodUnit').value = '';
+      document.getElementById('prodCategory').value = '';
+      document.getElementById('prodFormTitle').textContent = '➕ เพิ่มรายการสารน้ำใหม่';
+      document.getElementById('cancelEditBtn').classList.add('hidden');
+    }
+
+    async function submitProduct() {
+      const name = document.getElementById('prodName').value.trim();
+      const unit = document.getElementById('prodUnit').value.trim();
+      const category = document.getElementById('prodCategory').value.trim();
+      const id = document.getElementById('editProductId').value;
+      if (!name || !unit) {
+        showToast('กรุณากรอกชื่อสารน้ำและหน่วยนับ', '⚠️');
+        return;
+      }
+      showLoading('กำลังบันทึกรายการสารน้ำ...');
+      try {
+        const res = await apiPost({ action: 'saveProduct', product: { id, name, unit, category }, pin: verifiedPin });
+        if (res.status === 'ok') {
+          appData = res;
+          resetProductForm();
+          renderAll();
+          showToast('บันทึกรายการสารน้ำเรียบร้อย');
+        } else {
+          showToast(res.message || 'บันทึกไม่สำเร็จ', '❌');
+        }
+      } catch (err) {
+        showToast('บันทึกไม่สำเร็จ', '❌');
+      } finally {
+        hideLoading();
+      }
+    }
+
+    async function removeProduct(id) {
+      if (!confirm('ยืนยันการลบรายการสารน้ำนี้?')) return;
+      showLoading('กำลังลบรายการ...');
+      try {
+        const res = await apiPost({ action: 'deleteProduct', productId: id, pin: verifiedPin });
+        if (res.status === 'ok') {
+          appData = res;
+          renderAll();
+          showToast('ลบรายการเรียบร้อยแล้ว');
+        } else {
+          showToast(res.message || 'ลบไม่สำเร็จ', '❌');
+        }
+      } catch (err) {
+        showToast('ลบไม่สำเร็จ', '❌');
+      } finally {
+        hideLoading();
+      }
+    }
+
+    window.onload = initApp;
+  </script>
+</body>
+</html>
