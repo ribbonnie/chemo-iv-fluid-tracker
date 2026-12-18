@@ -115,17 +115,18 @@
               <tr>
                 <th class="py-3 px-3 w-10">#</th>
                 <th class="py-3 px-3">รายการสารน้ำ</th>
-                <th class="py-3 px-3 hidden sm:table-cell">หมวดหมู่</th>
-                <th class="py-3 px-3 text-right w-28">จำนวน</th>
-                <th class="py-3 px-3 w-20">หน่วย</th>
+                <th class="py-3 px-3 text-right w-20 sm:w-24">ยอดเดิม</th>
+                <th class="py-3 px-3 text-right w-24 sm:w-28 text-indigo-700">กรอกเพิ่ม</th>
+                <th class="py-3 px-3 w-16 sm:w-20">หน่วย</th>
               </tr>
             </thead>
             <tbody id="bulkTableBody" class="divide-y divide-slate-100"></tbody>
           </table>
         </div>
-        <div class="p-3.5 bg-slate-50 border-t border-slate-200 flex justify-end">
+        <div class="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2">
+          <p class="text-xs text-slate-500">ระบบจะนำ <b>ยอดเดิม + กรอกเพิ่ม</b> ไปบันทึกอัตโนมัติ (ช่องที่เป็น 0 จะไม่ถูกเปลี่ยน)</p>
           <button onclick="submitBulkUsage()" class="w-full sm:w-auto px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl shadow-sm transition text-sm">
-            💾 บันทึกยอดทั้งหมดลง Sheet
+            ➕ บวกเพิ่มยอดทั้งหมดลง Sheet
           </button>
         </div>
       </div>
@@ -423,7 +424,7 @@
       return found ? found.qty : 0;
     }
 
-    function renderRecordView() {
+function renderRecordView() {
       const y = Number(document.getElementById('recYear').value);
       const m = Number(document.getElementById('recMonth').value);
       const tbody = document.getElementById('bulkTableBody');
@@ -439,9 +440,9 @@
           <tr class="hover:bg-slate-50">
             <td class="py-2.5 px-3 text-slate-400">${idx + 1}</td>
             <td class="py-2.5 px-3 font-medium text-slate-800">${p.name}</td>
-            <td class="py-2.5 px-3 hidden sm:table-cell text-xs text-slate-500">${p.category || '-'}</td>
+            <td class="py-2.5 px-3 text-right font-semibold text-slate-500 bg-slate-50/70">${qty.toLocaleString()}</td>
             <td class="py-2.5 px-3 text-right">
-              <input type="number" min="0" data-pid="${p.id}" value="${qty}" class="bulk-input w-20 sm:w-28 text-right border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 outline-none">
+              <input type="number" min="0" data-pid="${p.id}" data-current="${qty}" value="0" onfocus="if(this.value=='0') this.value=''" onblur="if(this.value=='') this.value='0'" class="bulk-input w-20 sm:w-24 text-right border border-indigo-300 bg-indigo-50/30 rounded-lg px-2 py-1.5 text-sm font-semibold text-indigo-700 focus:ring-2 focus:ring-indigo-500 outline-none">
             </td>
             <td class="py-2.5 px-3 text-slate-600 text-xs sm:text-sm">${p.unit}</td>
           </tr>`;
@@ -473,16 +474,27 @@
       const y = Number(document.getElementById('recYear').value);
       const m = Number(document.getElementById('recMonth').value);
       const items = [];
+      let hasChange = false;
+
       document.querySelectorAll('.bulk-input').forEach(inp => {
-        items.push({ productId: inp.dataset.pid, qty: Number(inp.value) || 0 });
+        const currentQty = Number(inp.dataset.current) || 0;
+        const addQty = Number(inp.value) || 0;
+        if (addQty > 0) hasChange = true;
+        items.push({ productId: inp.dataset.pid, qty: currentQty + addQty });
       });
-      showLoading('กำลังบันทึกยอดทั้งหมด...');
+
+      if (!hasChange) {
+        showToast('กรุณากรอกจำนวนที่ต้องการเพิ่มอย่างน้อย 1 รายการ', '⚠️');
+        return;
+      }
+
+      showLoading('กำลังบวกเพิ่มยอดทั้งหมด...');
       try {
         const res = await apiPost({ action: 'saveBulk', year: y, month: m, items });
         if (res.status === 'ok') {
           appData = res;
           renderAll();
-          showToast('บันทึกยอดทั้งหมดเรียบร้อยแล้ว');
+          showToast('บวกเพิ่มยอดเรียบร้อยแล้ว');
         }
       } catch (err) {
         showToast('บันทึกไม่สำเร็จ', '❌');
